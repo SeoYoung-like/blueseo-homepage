@@ -1,0 +1,243 @@
+:root {
+  color-scheme: light;
+  --canvas: #f3f6ff;
+  --ink: #101a37;
+  --muted: #475571;
+  --blue: #204bd5;
+  --line: #c3cfea;
+  --surface: #e7edfc;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body, h1, h2, h3, p, ul, dl, dd {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+
+a:focus-visible, [tabindex="-1"]:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 4px;
+}
+
+.shell {
+  width: min(70rem, calc(100% - clamp(2rem, 9vw, 9rem)));
+  margin-inline: auto;
+}
+
+.skip-link {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 1;
+  padding: 0.625rem 1rem;
+  border-radius: 0.375rem;
+  background: white;
+  transform: translateY(calc(-100% - 1.5rem));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.site-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.site-header nav, .site-header ul {
+  display: flex;
+  align-items: center;
+}
+
+.site-header nav {
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4.75rem;
+}
+
+.site-header ul {
+  gap: clamp(0.75rem, 3vw, 1.875rem);
+  padding: 0;
+  list-style: none;
+}
+
+.site-header a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 2.75rem;
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.site-header li a:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.site-header .brand {
+  justify-content: center;
+  gap: 0;
+  width: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  font: 800 1.625rem/1 Arial, sans-serif;
+  letter-spacing: -0.09em;
+}
+
+.brand span, .hero h1 span, .role {
+  color: var(--blue);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  align-items: center;
+  gap: clamp(2rem, 7vw, 6.5rem);
+  padding-block: clamp(3.5rem, 7vw, 6.125rem);
+}
+
+.role {
+  font-size: 0.9375rem;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+}
+
+.hero h1 {
+  margin-block: 0.875rem 1.5rem;
+  font: 800 clamp(3.5rem, 8.4vw, 7.75rem)/0.96 "Arial Black", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.06em;
+}
+
+.intro {
+  max-width: 21em;
+  color: var(--muted);
+  font-size: clamp(1.0625rem, 2vw, 1.3125rem);
+  text-wrap: pretty;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.resume-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-height: 3rem;
+  margin-top: 1.875rem;
+  padding-inline: 1.125rem;
+  border-radius: 0.5rem;
+  background: var(--blue);
+  color: white;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.resume-link:hover {
+  background: #143ab8;
+  text-decoration: underline;
+}
+
+.hero-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 4;
+  border-radius: clamp(2.75rem, 6vw, 5.5rem) 0.75rem 0.75rem;
+  background: var(--surface);
+  object-fit: cover;
+}
+
+.experience {
+  padding-block: clamp(2rem, 5vw, 3.5rem) clamp(3rem, 7vw, 5.5rem);
+  border-top: 1px solid var(--line);
+}
+
+.experience-heading h2 {
+  width: fit-content;
+  font-size: clamp(1.75rem, 4vw, 2.375rem);
+  line-height: 1.25;
+  letter-spacing: -0.06em;
+  scroll-margin-top: 1rem;
+}
+
+.experience-heading p, .work-list p {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+  margin-top: 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.work-list li {
+  padding: clamp(1.125rem, 3vw, 1.625rem);
+  border-top: 2px solid var(--blue);
+  border-radius: 0.25rem 0.25rem 0.75rem 0.75rem;
+  background: var(--surface);
+}
+
+.work-list h3 {
+  font-size: clamp(1.0625rem, 2.5vw, 1.25rem);
+  letter-spacing: -0.035em;
+}
+
+.stack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  margin-top: 1.375rem;
+}
+
+.stack dt {
+  margin-inline-end: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.stack dd {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font: 0.8125rem/1.5 "Cascadia Mono", Consolas, monospace;
+}
+
+@media (max-width: 45rem) {
+  .site-header nav {
+    min-height: 4.25rem;
+  }
+
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 3.25rem 2.25rem;
+  }
+
+  .hero h1 {
+    font-size: clamp(3.5rem, 13vw, 6rem);
+  }
+
+  .hero-image {
+    aspect-ratio: 16 / 10;
+  }
+
+  .work-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
