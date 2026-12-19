@@ -10,6 +10,7 @@
   --button-ink: #10263b;
   --line: #334e68;
   --control-border: #809bb5;
+  --focus: #fbe19a;
   --radius: 20px;
   --gutter: clamp(24px, 6.25vw, 100px);
   --shell: 1240px;
@@ -57,6 +58,8 @@ h1, h2, h3, p, li { overflow-wrap: anywhere; }
   font-weight: 700;
 }
 .skip-link:focus { transform: translateY(0); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+main:focus-visible, section:focus-visible { outline-offset: -4px; }
 
 .shell { width: min(var(--shell), calc(100% - var(--gutter) * 2)); margin-inline: auto; }
 .hero {
@@ -206,4 +209,8 @@ h1, h2, h3, p, li { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) and (max-height: 500px) {
   .hero { padding-block: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
