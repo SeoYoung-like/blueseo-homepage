@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
+
+// CSS 주소의 지문: 커밋(LF) 내용의 SHA-256 앞 12자리. CRLF로 체크아웃한 작업본도 같은 값이 나와야 한다.
+const cssVersion = (css) => createHash('sha256').update(css.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
 
 // 건너뛰기 → Resume → GitHub → Footer 탐색 3개
 const TAB_ORDER = [
@@ -198,7 +202,9 @@ test('(d) 정상 로딩은 콘솔 오류·4xx·외부 요청이 없고 자산 �
     ...[...html.matchAll(/<(?:link|img|script|source|video|audio|iframe)\b[^>]*?\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
     ...[...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1]),
   ];
-  expect(assets, '원문의 내부 자산').toEqual(expect.arrayContaining(['./brand.png', './site.css', './assets/hero-optics.svg']));
+  expect(assets, '원문의 내부 자산').toEqual(
+    expect.arrayContaining(['./brand.png', `./site.css?v=${cssVersion(css)}`, './assets/hero-optics.svg']),
+  );
 
   const { origin } = new URL(baseURL);
   for (const asset of new Set(assets)) {
@@ -259,4 +265,26 @@ test('(f) 건너뛰기로 옮겨 간 본문 시작(#main)에 2px 이상의 실�
   console.log(`(f) ${width}x${height} #main: ${target.style} ${target.width}px ${target.color} | 칠해진 ${ring.count}/${expected}px | 뒤 최저 ${ring.count ? lowest.toFixed(2) : '-'}`);
   expect(ring.count, '#main에 실제로 칠해진 outline 픽셀').toBeGreaterThanOrEqual(0.9 * expected);
   expect(lowest, '#main outline / 실제 인접 배경 대비').toBeGreaterThanOrEqual(3);
+});
+
+// GitHub Pages는 max-age=600을 준다. CSS 주소가 그대로면 일반 새로고침이 새 HTML에 캐시의 옛 CSS를 붙인다.
+// CSS를 바꾸고 이 값을 고치지 않으면 여기서 실패한다.
+test('(g) 스타일시트 주소가 CSS 내용의 지문을 담아, 내용이 바뀌면 주소도 바뀐다', async ({ page }) => {
+  const received = [];
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.endsWith('.css')) received.push(`${response.status()} ${url.pathname}${url.search}`);
+  });
+  await page.goto('/');
+
+  const css = await (await page.request.get('/site.css')).text();
+  const version = cssVersion(css);
+  const stylesheet = page.locator('link[rel="stylesheet"]');
+  await expect(stylesheet).toHaveCount(1);
+  await expect(stylesheet).toHaveAttribute('href', `./site.css?v=${version}`);
+
+  const html = await (await page.request.get('/')).text();
+  expect([...html.matchAll(/site\.css[^"'\s>]*/g)].map((m) => m[0]), '원문의 CSS 참조').toEqual([`site.css?v=${version}`]);
+  expect(await (await page.request.get(`/site.css?v=${version}`)).text(), '버전 주소의 내용').toBe(css);
+  expect(received, '브라우저가 받은 스타일시트').toEqual([`200 /site.css?v=${version}`]);
 });
