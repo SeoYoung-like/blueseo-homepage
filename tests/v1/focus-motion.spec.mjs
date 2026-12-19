@@ -1,0 +1,229 @@
+import { test, expect } from '@playwright/test';
+
+// 건너뛰기 → Resume → GitHub → Footer 탐색 3개
+const TAB_ORDER = [
+  '#main',
+  'https://seoyoung-like.github.io/blueseo-resume/',
+  'https://github.com/SeoYoung-like',
+  '#top',
+  '#about',
+  '#areas',
+];
+
+const channel = (value) => {
+  const c = value / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+const contrast = (a, b) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};
+// 'rgb(r, g, b)' 또는 'rgba(r, g, b, a)'
+const rgba = (css) => {
+  const [r, g, b, alpha = 1] = css.match(/[\d.]+/g).map(Number);
+  return { rgb: [r, g, b], alpha };
+};
+
+const focused = (page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    const style = getComputedStyle(element);
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return {
+      href: element.getAttribute('href'),
+      name: element.textContent.replace(/\(.*$/s, '').trim(),
+      focusVisible: element.matches(':focus-visible'),
+      style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth),
+      color: style.outlineColor,
+      box: { left, top, right, bottom },
+    };
+  });
+
+// 링크 주변의 선언 배경: Hero 대체색과, 본문 배경에 겹친 반투명 패널색.
+const surfaces = async (page) => {
+  const css = await page.evaluate(() => ({
+    fallback: getComputedStyle(document.querySelector('#top')).backgroundColor,
+    panel: getComputedStyle(document.querySelector('#about')).backgroundColor,
+    body: getComputedStyle(document.body).backgroundColor,
+  }));
+  const body = rgba(css.body).rgb;
+  const panel = rgba(css.panel);
+  return {
+    '대체색': rgba(css.fallback).rgb,
+    '패널색': panel.rgb.map((value, i) => panel.alpha * value + (1 - panel.alpha) * body[i]),
+  };
+};
+
+// outline 색만 투명하게 바꾼 화면과 비교해, 실제로 칠해진 자리와 그 자리에 있던 배경색을 모은다.
+// 계산 스타일이 맞아도 다른 요소에 덮이거나 잘리면 사용자에게는 보이지 않는다.
+async function paintedRing(page) {
+  const shot = async () => (await page.screenshot({ scale: 'css', animations: 'disabled' })).toString('base64');
+  const drawn = await shot();
+  const hide = await page.addStyleTag({ content: ':focus-visible { outline-color: transparent !important; }' });
+  const hidden = await shot();
+  await hide.evaluate((node) => node.remove());
+  return page.evaluate(async (sources) => {
+    const [a, b] = await Promise.all(sources.map(async (png) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height);
+    }));
+    const ring = { count: 0, left: Infinity, top: Infinity, right: -1, bottom: -1 };
+    const behind = new Set();
+    for (let i = 0; i < a.data.length; i += 4) {
+      if (a.data[i] === b.data[i] && a.data[i + 1] === b.data[i + 1] && a.data[i + 2] === b.data[i + 2]) continue;
+      const x = (i / 4) % a.width;
+      const y = Math.floor(i / 4 / a.width);
+      ring.count += 1;
+      ring.left = Math.min(ring.left, x);
+      ring.top = Math.min(ring.top, y);
+      ring.right = Math.max(ring.right, x);
+      ring.bottom = Math.max(ring.bottom, y);
+      behind.add((b.data[i] << 16) | (b.data[i + 1] << 8) | b.data[i + 2]);
+    }
+    return { ...ring, behind: [...behind] };
+  }, [drawn, hidden]);
+}
+
+test('(a) 키보드 순서의 모든 링크에 2px 이상의 실선 포커스가 배경 대비 3:1 이상으로 보인다', async ({ page }) => {
+  await page.goto('/');
+  const backgrounds = await surfaces(page);
+  const { width, height } = page.viewportSize();
+
+  for (const expected of TAB_ORDER) {
+    await page.keyboard.press('Tab');
+    const link = await focused(page);
+    expect(link.href, 'Tab 순서').toBe(expected);
+    expect.soft(link.focusVisible, `${link.name} :focus-visible`).toBe(true);
+    expect.soft(link.style, `${link.name} outline-style`).toBe('solid');
+    expect.soft(link.width, `${link.name} outline-width`).toBeGreaterThanOrEqual(2);
+
+    const color = rgba(link.color).rgb;
+    const report = [`${link.style} ${link.width}px ${link.color}`];
+    for (const [surface, background] of Object.entries(backgrounds)) {
+      const ratio = contrast(color, background);
+      report.push(`${surface} ${ratio.toFixed(2)}`);
+      expect.soft(ratio, `${link.name} outline / ${surface} 대비`).toBeGreaterThanOrEqual(3);
+    }
+
+    // 브라우저 기본 표시(auto)는 색이 계산값과 다르므로, 명시 실선일 때만 실제 픽셀을 잰다.
+    if (link.style === 'solid') {
+      const ring = await paintedRing(page);
+      expect.soft(ring.count, `${link.name} 칠해진 outline 픽셀`).toBeGreaterThan(0);
+      expect.soft(
+        ring.left <= link.box.left + 8 && ring.top <= link.box.top + 8 &&
+          ring.right >= link.box.right - 8 && ring.bottom >= link.box.bottom - 8,
+        `${link.name} outline이 링크 둘레를 감쌈`,
+      ).toBe(true);
+      const lowest = Math.min(...ring.behind.map((n) => contrast(color, [n >> 16, (n >> 8) & 255, n & 255])));
+      report.push(`칠해진 ${ring.count}px 뒤 최저 ${lowest.toFixed(2)}`);
+      expect.soft(lowest, `${link.name} outline / 실제 인접 배경 대비`).toBeGreaterThanOrEqual(3);
+    }
+    console.log(`(a) ${width}x${height} ${link.name}: ${report.join(' | ')}`);
+  }
+});
+
+test('(b) 모션 감소 설정에서는 애니메이션·전환·영상이 없다', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+
+  const { checked, moving } = await page.evaluate(() => {
+    const found = [];
+    let count = 0;
+    for (const element of document.querySelectorAll('*')) {
+      for (const pseudo of [null, '::before', '::after']) {
+        const style = getComputedStyle(element, pseudo);
+        count += 1;
+        const animated = style.animationName.split(',').some((name) => name.trim() !== 'none');
+        const seconds = style.transitionDuration.split(',').reduce((sum, value) => sum + parseFloat(value), 0);
+        if (animated || seconds !== 0) {
+          const name = `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}${pseudo ?? ''}`;
+          found.push(`${name} animation=${style.animationName} transition=${style.transitionDuration}`);
+        }
+      }
+    }
+    return { checked: count, moving: found };
+  });
+  const media = await page.locator('video, canvas').count();
+  console.log(`(b) 계산 스타일 ${checked}개 중 움직임 ${moving.length}, video·canvas ${media}`);
+  expect(moving).toEqual([]);
+  expect(media).toBe(0);
+});
+
+test('(c) 360×740과 1280×720 루트 글자 200%에서 가로 스크롤이 없다', async ({ page }) => {
+  for (const { width, height, root, font } of [
+    { width: 360, height: 740, root: '', font: '16px' },
+    { width: 1280, height: 720, root: '200%', font: '32px' },
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    if (root) await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, root);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontSize), '본문 글자 크기').toBe(font);
+    const { scroll, client } = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+    }));
+    console.log(`(c) ${width}x${height} 본문 ${font}: scrollWidth ${scroll} / clientWidth ${client}`);
+    expect.soft(scroll - client, `${width}x${height} 본문 ${font} 가로 넘침`).toBe(0);
+  }
+});
+
+test('(d) 정상 로딩은 콘솔 오류·4xx·외부 요청이 없고 자산 경로가 상대 경로다', async ({ page, baseURL }) => {
+  const errors = [];
+  const requests = [];
+  const failed = [];
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => requests.push(request.url()));
+  page.on('requestfailed', (request) => failed.push(`${request.failure()?.errorText} ${request.url()}`));
+  page.on('response', (response) => response.status() >= 400 && failed.push(`${response.status()} ${response.url()}`));
+  const background = page.waitForResponse(/hero-optics\.svg$/);
+  await page.goto('/');
+  await (await background).finished();
+
+  const html = await (await page.request.get('/')).text();
+  const css = await (await page.request.get('/site.css')).text();
+  const assets = [
+    ...[...html.matchAll(/<(?:link|img|script|source|video|audio|iframe)\b[^>]*?\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
+    ...[...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1]),
+  ];
+  expect(assets, '원문의 내부 자산').toEqual(expect.arrayContaining(['./brand.png', './site.css', './assets/hero-optics.svg']));
+
+  const { origin } = new URL(baseURL);
+  for (const asset of new Set(assets)) {
+    expect.soft(asset, '상대 경로').toMatch(/^(?![a-z][a-z0-9+.-]*:|\/)/i);
+    const url = new URL(asset, `${baseURL}/`);
+    if (url.origin === origin) expect.soft((await page.request.get(url.href)).status(), asset).toBeLessThan(400);
+  }
+
+  const paths = requests.map((url) => url.replace(origin, '')).join(' ');
+  console.log(`(d) 요청 ${requests.length}: ${paths} | 콘솔 오류 ${errors.length} | 4xx·실패 ${failed.length}`);
+  expect.soft(requests.filter((url) => new URL(url).origin !== origin), '페이지 출처 밖 요청').toEqual([]);
+  expect.soft(failed, '4xx·실패 요청').toEqual([]);
+  expect(errors, '콘솔 오류').toEqual([]);
+});
+
+test('(e) 캐시 없는 첫 탐색의 본문 합은 500 KB 이하, Hero 배경은 150 KB 이하다', async ({ browser, baseURL }, testInfo) => {
+  const context = await browser.newContext({ baseURL, viewport: testInfo.project.use.viewport });
+  const page = await context.newPage();
+  const bodies = [];
+  page.on('response', (response) =>
+    bodies.push(response.body().then((body) => [new URL(response.url()).pathname, body.length])));
+  const background = page.waitForResponse(/hero-optics\.svg$/);
+  await page.goto('/');
+  await (await background).finished();
+
+  const sizes = new Map(await Promise.all(bodies));
+  expect([...sizes.keys()]).toEqual(expect.arrayContaining(['/', '/site.css', '/assets/hero-optics.svg']));
+  // 헤드리스는 favicon을 요청하지 않으므로 실제 브라우저 몫을 더해 넉넉하게 센다.
+  if (!sizes.has('/brand.png')) sizes.set('/brand.png', (await (await context.request.get('/brand.png')).body()).length);
+  const total = [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
+  console.log(`(e) ${[...sizes].map(([path, bytes]) => `${path}=${bytes}`).join(' | ')} | 합 ${total} bytes`);
+  expect.soft(sizes.get('/assets/hero-optics.svg'), 'Hero 배경 bytes').toBeLessThanOrEqual(150_000);
+  expect.soft(total, '첫 탐색 본문 합 bytes').toBeLessThanOrEqual(500_000);
+  await context.close();
+});
