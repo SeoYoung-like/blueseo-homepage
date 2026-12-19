@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
-// CSS 주소의 지문: 커밋(LF) 내용의 SHA-256 앞 12자리. CRLF로 체크아웃한 작업본도 같은 값이 나와야 한다.
+// CSS 파일 이름의 지문: 커밋(LF) 내용의 SHA-256 앞 12자리. CRLF로 체크아웃한 작업본도 같은 값이 나와야 한다.
 const cssVersion = (css) => createHash('sha256').update(css.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
+const fingerprinted = (css) => `site.${cssVersion(css)}.css`;
+// V1 HTML이 실제로 가리키는 stylesheet. 파일 이름을 검사에 적어 두지 않는다.
+const stylesheetHref = (html) => html.match(/<link rel="stylesheet" href="([^"]*)">/)?.[1];
 
 // 건너뛰기 → Resume → GitHub → Footer 탐색 3개
 const TAB_ORDER = [
@@ -197,14 +200,13 @@ test('(d) 정상 로딩은 콘솔 오류·4xx·외부 요청이 없고 자산 �
   await (await background).finished();
 
   const html = await (await page.request.get('/')).text();
-  const css = await (await page.request.get('/site.css')).text();
+  const css = await (await page.request.get(new URL(stylesheetHref(html), `${baseURL}/`).href)).text();
   const assets = [
     ...[...html.matchAll(/<(?:link|img|script|source|video|audio|iframe)\b[^>]*?\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
     ...[...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1]),
   ];
-  expect(assets, '원문의 내부 자산').toEqual(
-    expect.arrayContaining(['./brand.png', `./site.css?v=${cssVersion(css)}`, './assets/hero-optics.svg']),
-  );
+  expect(assets, '원문의 내부 자산').toEqual(expect.arrayContaining(['./brand.png', './assets/hero-optics.svg']));
+  expect.soft(assets, '지문 이름 stylesheet').toContain(`./${fingerprinted(css)}`);
 
   const { origin } = new URL(baseURL);
   for (const asset of new Set(assets)) {
@@ -231,7 +233,11 @@ test('(e) 캐시 없는 첫 탐색의 본문 합은 500 KB 이하, Hero 배경�
   await (await background).finished();
 
   const sizes = new Map(await Promise.all(bodies));
-  expect([...sizes.keys()]).toEqual(expect.arrayContaining(['/', '/site.css', '/assets/hero-optics.svg']));
+  const href = stylesheetHref(await (await context.request.get('/')).text());
+  const stylesheet = new URL(href, `${baseURL}/`).pathname;
+  expect([...sizes.keys()]).toEqual(expect.arrayContaining(['/', stylesheet, '/assets/hero-optics.svg']));
+  const css = await (await context.request.get(stylesheet)).text();
+  expect.soft(stylesheet, '첫 탐색에서 받은 stylesheet 이름').toBe(`/${fingerprinted(css)}`);
   // 헤드리스는 favicon을 요청하지 않으므로 실제 브라우저 몫을 더해 넉넉하게 센다.
   if (!sizes.has('/brand.png')) sizes.set('/brand.png', (await (await context.request.get('/brand.png')).body()).length);
   const total = [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
@@ -267,9 +273,9 @@ test('(f) 건너뛰기로 옮겨 간 본문 시작(#main)에 2px 이상의 실�
   expect(lowest, '#main outline / 실제 인접 배경 대비').toBeGreaterThanOrEqual(3);
 });
 
-// GitHub Pages는 max-age=600을 준다. CSS 주소가 그대로면 일반 새로고침이 새 HTML에 캐시의 옛 CSS를 붙인다.
-// CSS를 바꾸고 이 값을 고치지 않으면 여기서 실패한다.
-test('(g) 스타일시트 주소가 CSS 내용의 지문을 담아, 내용이 바뀌면 주소도 바뀐다', async ({ page }) => {
+// GitHub Pages는 max-age=600을 준다. CSS 이름이 그대로면 새 HTML에 캐시의 옛 CSS가 붙고, 공개 기준 문서와
+// 같은 경로를 쓰면 구 문서가 V1 CSS를 받는다(C-F06). CSS를 바꾸고 파일 이름을 고치지 않으면 여기서 실패한다.
+test('(g) 스타일시트 파일 이름이 CSS 내용의 지문을 담아, 내용이 바뀌면 주소도 바뀐다', async ({ page, baseURL }) => {
   const received = [];
   page.on('response', (response) => {
     const url = new URL(response.url());
@@ -277,14 +283,13 @@ test('(g) 스타일시트 주소가 CSS 내용의 지문을 담아, 내용이 �
   });
   await page.goto('/');
 
-  const css = await (await page.request.get('/site.css')).text();
-  const version = cssVersion(css);
   const stylesheet = page.locator('link[rel="stylesheet"]');
   await expect(stylesheet).toHaveCount(1);
-  await expect(stylesheet).toHaveAttribute('href', `./site.css?v=${version}`);
+  const href = await stylesheet.getAttribute('href');
+  const name = fingerprinted(await (await page.request.get(new URL(href, `${baseURL}/`).href)).text());
+  expect.soft(href, '쿼리 없는 지문 이름').toBe(`./${name}`);
 
   const html = await (await page.request.get('/')).text();
-  expect([...html.matchAll(/site\.css[^"'\s>]*/g)].map((m) => m[0]), '원문의 CSS 참조').toEqual([`site.css?v=${version}`]);
-  expect(await (await page.request.get(`/site.css?v=${version}`)).text(), '버전 주소의 내용').toBe(css);
-  expect(received, '브라우저가 받은 스타일시트').toEqual([`200 /site.css?v=${version}`]);
+  expect.soft([...html.matchAll(/site\.[^"'\s>]*/g)].map((m) => m[0]), '원문의 CSS 참조').toEqual([name]);
+  expect.soft(received, '브라우저가 받은 스타일시트').toEqual([`200 /${name}`]);
 });
