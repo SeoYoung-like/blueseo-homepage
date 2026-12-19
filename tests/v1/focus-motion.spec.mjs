@@ -56,16 +56,19 @@ const surfaces = async (page) => {
   };
 };
 
-// outline 색만 투명하게 바꾼 화면과 비교해, 실제로 칠해진 자리와 그 자리에 있던 배경색을 모은다.
-// 계산 스타일이 맞아도 다른 요소에 덮이거나 잘리면 사용자에게는 보이지 않는다.
+// outline 색만 투명·검정·흰색으로 바꿔 세 번 찍는다. 검정과 흰색이 갈리는 곳이 outline이 실제로 칠해지는
+// 자리이고, 투명 화면의 같은 자리가 그 뒤 배경이다. 배경이 outline 색과 비슷한 곳도 빠지지 않는다.
+// 계산 스타일이 맞아도 다른 요소에 덮이거나 잘리면 사용자에게는 보이지 않으므로 여기서 0이 된다.
 async function paintedRing(page) {
-  const shot = async () => (await page.screenshot({ scale: 'css', animations: 'disabled' })).toString('base64');
-  const drawn = await shot();
-  const hide = await page.addStyleTag({ content: ':focus-visible { outline-color: transparent !important; }' });
-  const hidden = await shot();
-  await hide.evaluate((node) => node.remove());
-  return page.evaluate(async (sources) => {
-    const [a, b] = await Promise.all(sources.map(async (png) => {
+  const shotWith = async (color) => {
+    const tag = await page.addStyleTag({ content: `:focus-visible { outline-color: ${color} !important; }` });
+    const png = (await page.screenshot({ scale: 'css', animations: 'disabled' })).toString('base64');
+    await tag.evaluate((node) => node.remove());
+    return png;
+  };
+  const sources = [await shotWith('transparent'), await shotWith('#000'), await shotWith('#fff')];
+  return page.evaluate(async (pngs) => {
+    const [bare, black, white] = await Promise.all(pngs.map(async (png) => {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
       const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
       context.drawImage(image, 0, 0);
@@ -73,21 +76,21 @@ async function paintedRing(page) {
     }));
     const ring = { count: 0, left: Infinity, top: Infinity, right: -1, bottom: -1 };
     const behind = new Set();
-    for (let i = 0; i < a.data.length; i += 4) {
+    for (let i = 0; i < bare.data.length; i += 4) {
       // 스타일을 바꿔 다시 그리면 배경 이미지의 먼 픽셀이 1~2단계 달라진다. 그런 잡음은 outline으로 세지 않는다.
-      const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[i + c] - b.data[i + c])));
+      const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(black.data[i + c] - white.data[i + c])));
       if (delta <= 16) continue;
-      const x = (i / 4) % a.width;
-      const y = Math.floor(i / 4 / a.width);
+      const x = (i / 4) % bare.width;
+      const y = Math.floor(i / 4 / bare.width);
       ring.count += 1;
       ring.left = Math.min(ring.left, x);
       ring.top = Math.min(ring.top, y);
       ring.right = Math.max(ring.right, x);
       ring.bottom = Math.max(ring.bottom, y);
-      behind.add((b.data[i] << 16) | (b.data[i + 1] << 8) | b.data[i + 2]);
+      behind.add((bare.data[i] << 16) | (bare.data[i + 1] << 8) | bare.data[i + 2]);
     }
     return { ...ring, behind: [...behind] };
-  }, [drawn, hidden]);
+  }, sources);
 }
 
 test('(a) 키보드 순서의 모든 링크에 2px 이상의 실선 포커스가 배경 대비 3:1 이상으로 보인다', async ({ page }) => {
@@ -103,7 +106,9 @@ test('(a) 키보드 순서의 모든 링크에 2px 이상의 실선 포커스가
     expect.soft(link.style, `${link.name} outline-style`).toBe('solid');
     expect.soft(link.width, `${link.name} outline-width`).toBeGreaterThanOrEqual(2);
 
-    const color = rgba(link.color).rgb;
+    const { rgb: color, alpha } = rgba(link.color);
+    // 대비는 색값으로 계산하므로 반투명 outline이면 실제보다 높게 나온다.
+    expect.soft(alpha, `${link.name} outline 불투명`).toBe(1);
     const report = [`${link.style} ${link.width}px ${link.color}`];
     for (const [surface, background] of Object.entries(backgrounds)) {
       const ratio = contrast(color, background);
