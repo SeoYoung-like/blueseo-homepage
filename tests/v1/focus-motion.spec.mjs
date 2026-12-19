@@ -234,3 +234,29 @@ test('(e) 캐시 없는 첫 탐색의 본문 합은 500 KB 이하, Hero 배경�
   expect.soft(total, '첫 탐색 본문 합 bytes').toBeLessThanOrEqual(500_000);
   await context.close();
 });
+
+test('(f) 건너뛰기로 옮겨 간 본문 시작(#main)에 2px 이상의 실선 포커스가 가려지지 않고 배경 대비 3:1 이상으로 보인다', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#main$/);
+  await expect(page.locator('#main')).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+
+  const target = await focused(page);
+  expect(target.focusVisible).toBe(true);
+  expect(target.style).toBe('solid');
+  expect(target.width).toBeGreaterThanOrEqual(2);
+  const { rgb: color, alpha } = rgba(target.color);
+  expect(alpha, 'outline 불투명').toBe(1);
+
+  // 계산 스타일이 맞아도 main 안의 요소가 outline을 덮으면 보이지 않는다. main은 화면 아래로 이어지므로
+  // 위·왼쪽·오른쪽 세 변의 면적을 기대한다. 한 변만 덮여도 90%에 못 미친다.
+  const { width, height } = page.viewportSize();
+  const expected = target.width * (width + 2 * height);
+  const ring = await paintedRing(page);
+  const lowest = Math.min(...ring.behind.map((n) => contrast(color, [n >> 16, (n >> 8) & 255, n & 255])));
+  console.log(`(f) ${width}x${height} #main: ${target.style} ${target.width}px ${target.color} | 칠해진 ${ring.count}/${expected}px | 뒤 최저 ${ring.count ? lowest.toFixed(2) : '-'}`);
+  expect(ring.count, '#main에 실제로 칠해진 outline 픽셀').toBeGreaterThanOrEqual(0.9 * expected);
+  expect(lowest, '#main outline / 실제 인접 배경 대비').toBeGreaterThanOrEqual(3);
+});
