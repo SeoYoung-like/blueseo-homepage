@@ -63,7 +63,6 @@ main:focus-visible, section:focus-visible { outline-offset: -4px; }
 
 .shell { width: min(var(--shell), calc(100% - var(--gutter) * 2)); margin-inline: auto; }
 .hero {
-  position: relative;
   display: grid;
   align-items: center;
   min-height: 100vh;
