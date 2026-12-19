@@ -74,7 +74,9 @@ async function paintedRing(page) {
     const ring = { count: 0, left: Infinity, top: Infinity, right: -1, bottom: -1 };
     const behind = new Set();
     for (let i = 0; i < a.data.length; i += 4) {
-      if (a.data[i] === b.data[i] && a.data[i + 1] === b.data[i + 1] && a.data[i + 2] === b.data[i + 2]) continue;
+      // 스타일을 바꿔 다시 그리면 배경 이미지의 먼 픽셀이 1~2단계 달라진다. 그런 잡음은 outline으로 세지 않는다.
+      const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[i + c] - b.data[i + c])));
+      if (delta <= 16) continue;
       const x = (i / 4) % a.width;
       const y = Math.floor(i / 4 / a.width);
       ring.count += 1;
